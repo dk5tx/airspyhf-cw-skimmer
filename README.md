@@ -171,8 +171,13 @@ matters for the spots. `skim-cal` measures the error from two time-signal statio
   two lines is strongest. That is robust against a fixed interferer that happens to sit near
   one of the two frequencies. If only one station is usable and a second line is less than 6 dB
   weaker, the result is rejected as ambiguous instead of being guessed.
-- RWM sends its carrier only in minutes :00-:08 and :30-:38. `skim-cal` therefore waits for
-  second :20 or :50 and records 45 s. `--now` skips the wait, `--wwv-only` ignores RWM.
+- RWM sends a steady, unmodulated carrier only in minutes :00-:07 and :30-:37 of each hour
+  (UTC and local time share the minutes). In the other minutes it keys the carrier with 1 Hz or
+  10 Hz pulses, which spreads the line into a comb and makes a bad reference. `skim-cal` uses RWM
+  only inside such a window: it records at once if the minute is right, waits up to 3 minutes for
+  the next window, and otherwise measures with WWV alone and says so. `--wait` waits for the
+  next window (up to 30 minutes) and then uses both stations; `--now` measures at once with
+  both stations whatever RWM sends (less reliable); `--wwv-only` ignores RWM.
 - The result is written to `devices.conf` and appended to `cal.log`. `skim` converts it to a
   frequency offset (`-ppm * center / 1e6`, rounded to Hz) for the band in use.
 
@@ -184,7 +189,8 @@ it, calibrate at home and carry the value along: the number belongs to the recei
 antenna.
 
 ```sh
-skim-cal rx1             # about a minute, receiver must not be in use
+skim-cal rx1             # about a minute (WWV only, or both if RWM's carrier is on)
+skim-cal rx1 --wait      # wait for RWM's steady carrier, then use both stations
 ```
 
 Without a stored value `skim` warns and uses 0 ppm. Stop a running skimmer first; two programs
@@ -194,7 +200,8 @@ elsewhere. You can also copy the file or the single ppm value over.
 
 Error messages: `no usable WWV signal` means the antenna, the time of day or the band is
 at fault. `WWV line is ambiguous` means a second line is almost as strong; try again at another time,
-or with a better antenna. A warning that RWM and WWV disagree points to a poor signal.
+or with a better antenna. A warning that RWM and WWV disagree points to a poor signal, most often
+an RWM that was not sending its steady carrier (see above); repeat with `--wait` or use `--wwv-only`.
 
 ## Notes on the windows
 

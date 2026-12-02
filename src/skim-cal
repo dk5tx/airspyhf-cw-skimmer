@@ -1,20 +1,34 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# skim-cal RECEIVER [--now] [--wwv-only]
+# skim-cal RECEIVER [--wait] [--now] [--wwv-only]
 #   Measures the clock error (ppm) of an HF+ with WWV (10 MHz) and RWM (9996 kHz)
 #   and stores it in skim.d/devices.conf. Takes about one minute.
 #   Needs: an antenna that hears 10 MHz, and no skimmer running on that receiver.
-#   --now        do not wait for RWM's carrier phase
-#   --wwv-only   evaluate WWV only
+#   RWM sends a steady carrier only in minutes :00-:07 and :30-:37 (otherwise pulses).
+#   Default: inside such a minute, or at most 3 min before it, use both stations;
+#            otherwise WWV only.
+#   --wait       wait (up to 30 min) for the next RWM carrier window and use both stations
+#   --now        measure at once with both stations, whatever RWM sends (less reliable)
+#   --wwv-only   evaluate WWV only, no waiting
 set -u
 SELF=$(readlink -f "${BASH_SOURCE[0]}"); BIN=${SELF%/*}; CONF=$BIN/skim.d; OSDIR=$BIN/openskimmer
 die() { echo "skim-cal: $*" >&2; exit 1; }
-DEV=""; NOW=0; CALARGS=()
+# rwm_plan MINUTE SECOND WAIT -> "now", "wait SECONDS" or "wwv"
+# RWM's steady carrier: minutes :00-:07 and :30-:37 (the 50 s recording must end before :08).
+rwm_plan() {
+  local m=$((10#$1 % 30)) s=$((10#$2)) left
+  [ "$m" -le 6 ] && { echo now; return; }
+  left=$(( (30 - m) * 60 - s ))
+  if [ "$3" = 1 ] || [ "$left" -le 180 ]; then echo "wait $left"; else echo wwv; fi
+}
+[ "${1:-}" = --plan ] && { rwm_plan "$2" "$3" "${4:-0}"; exit 0; }   # for the tests
+DEV=""; NOW=0; WAIT=0; WWVONLY=0; CALARGS=()
 for a in "$@"; do
   case $a in
     --now) NOW=1 ;;
-    --wwv-only) CALARGS+=(--wwv-only) ;;
-    -h|--help) sed -n '3,8p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --wait) WAIT=1 ;;
+    --wwv-only) WWVONLY=1; CALARGS+=(--wwv-only) ;;
+    -h|--help) sed -n '3,12p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) DEV=$a ;;
   esac
 done
@@ -25,9 +39,16 @@ SoapySDRUtil --find="driver=airspyhf" 2>/dev/null | tr 'A-F' 'a-f' | grep -q "se
   || die "$DEV ($SERIAL) is not attached"
 pgrep -f "[.]venv/bin/openskimmer" >/dev/null && die "an openskimmer is still running - stop it first (it would hold the receiver)"
 
-if [ $NOW = 0 ]; then   # RWM sends its carrier only in :00-:08 and :30-:38 -> start at second :20/:50
-  echo "Waiting for second :20/:50 so that an RWM carrier phase falls into the recording ..."
-  while :; do s=$((10#$(date +%S))); [ $((s % 30)) -eq 20 ] && break; sleep 0.2; done
+if [ $NOW = 0 ] && [ $WWVONLY = 0 ]; then
+  plan=$(rwm_plan "$(date -u +%M)" "$(date -u +%S)" "$WAIT")
+  case $plan in
+    now) ;;
+    wait*) n=${plan#wait }
+           echo "RWM sends no steady carrier right now. Waiting $((n / 60)) min $((n % 60)) s for the next window (:00 / :30) ..."
+           sleep $((n + 2)) ;;
+    *)     echo "RWM sends no steady carrier right now (only at :00-:07 and :30-:37); using WWV only. --wait waits for RWM." >&2
+           CALARGS+=(--wwv-only) ;;
+  esac
 fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/skim-cal.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
 echo "Recording 45 s of I/Q (center 10002 kHz) ..."
