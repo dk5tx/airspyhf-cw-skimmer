@@ -33,6 +33,13 @@ expect "384 kS/s on 160 m contest"     0 "1940000/384000" 160m rx1 contest
 expect "extra options pass through"    0 "--workers process" 40m rx1 --workers process
 expect "callsign from skim.conf"       0 "my-call TE5T" 40m rx1
 expect "receiver not attached"         1 "not attached" 40m rx2
+expect "no name/grid/qth: not passed"  0 "--patterns patt3ch.lst --max-channels 250$" 40m rx1
+out=$(SKIM_OP_NAME=Ulf SKIM_GRID=JO41JW SKIM_QTH=Detmold "$T/bin/skim" 40m rx1 2>&1)
+if grep -q -- "--op-name Ulf --grid JO41JW --qth Detmold" <<<"$out"; then echo "ok    name, locator, qth from environment"; else echo "FAIL  name, locator, qth from environment"; echo "$out" | sed 's/^/      /'; fails=$((fails+1)); fi
+printf 'MY_CALL=TE5T\nOP_NAME=Conf\nGRID=JO42GA\n' >"$A/skim.d/skim.conf"
+out=$("$T/bin/skim" 40m rx1 --grid JO41JW 2>&1)
+if grep -q -- "--op-name Conf --grid JO42GA .*--grid JO41JW" <<<"$out" && ! grep -q -- "--qth" <<<"$out"; then echo "ok    skim.conf values, command line wins (last)"; else echo "FAIL  skim.conf values, command line wins"; echo "$out" | sed 's/^/      /'; fails=$((fails+1)); fi
+printf 'MY_CALL=TE5T\n' >"$A/skim.d/skim.conf"
 "$T/bin/skim-40m" rx1 >/dev/null 2>&1 && echo "ok    skim-40m symlink" || { echo "FAIL  skim-40m symlink"; fails=$((fails+1)); }
 plug bbbbbbbbbbbbbbbb
 expect "uncalibrated receiver warns"   0 "not calibrated" 2m rx2

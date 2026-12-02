@@ -98,6 +98,10 @@ SKIM_CALL=YOURCALL bash install.sh
    and `skim` then stops with "no callsign set". Change it later in
    `~/bin/airspyhf-cw-skimmer/skim.d/skim.conf`. A callsign per receiver can be put in
    `devices.conf` (4th column); it takes precedence.
+   The same file takes `OP_NAME` (your first name), `GRID` (locator) and `QTH` (place). They
+   appear in the telnet greeting ("operated by Ulf, DE1BCC in Detmold (JO41JW)") and are
+   meant to be right for the site you are at: export `SKIM_GRID` and `SKIM_QTH` to override
+   them for one run.
 4. **Log out and in once** (membership of the `plugdev` group), and unplug and re-plug the
    receiver (udev rule).
 5. **Calibrate each receiver once**, see [Calibration](#calibration).
@@ -149,7 +153,7 @@ Optional short forms `skim-40m rx1`, `skim-2m rx2 contest`, ... are created by
 
 | File | Purpose |
 |---|---|
-| `skim.conf` | your callsign (`MY_CALL`) and the channel limit |
+| `skim.conf` | your callsign (`MY_CALL`), name, locator and QTH, and the channel limit |
 | `devices.conf` | receivers: name, serial number, clock error (ppm), optional callsign |
 | `bands.conf` | center frequency, sample rate, range and digimode exclusions per band and mode |
 

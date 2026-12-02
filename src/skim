@@ -25,7 +25,7 @@ usage: skim BAND [RECEIVER] [normal|contest] [openskimmer options]
   skim-cal RECEIVER            measure the receiver's clock error (WWV/RWM)
 
 Short form: skim-40m rx1, skim-2m rx2 contest, ...
-Settings: skim.d/skim.conf (callsign), skim.d/bands.conf, skim.d/devices.conf
+Settings: skim.d/skim.conf (callsign, name, locator), skim.d/bands.conf, skim.d/devices.conf
 USAGE
 }
 
@@ -105,10 +105,17 @@ done
 [ -n "$BAND" ] || die "no band given. Example: skim 40m   (help: skim --help)"
 [ -x "$OSDIR/.venv/bin/openskimmer" ] || die "OpenSkimmer not found in $OSDIR - run install.sh"
 
-MY_CALL=""; MAX_CHANNELS=250
+MY_CALL=""; MAX_CHANNELS=250; OP_NAME=""; GRID=""; QTH=""
 [ -r "$CONF/skim.conf" ] && . "$CONF/skim.conf"
 MY_CALL=${SKIM_CALL:-$MY_CALL}
 MAX_CHANNELS=${SKIM_MAX_CHANNELS:-$MAX_CHANNELS}
+OP_NAME=${SKIM_OP_NAME:-$OP_NAME}; GRID=${SKIM_GRID:-$GRID}; QTH=${SKIM_QTH:-$QTH}
+# Operator name, locator and QTH: shown in the telnet greeting ("... is operated by NAME, CALL").
+# Options given on the command line (EXTRA, which comes last) win over these.
+INFO=()
+[ -n "$OP_NAME" ] && INFO+=(--op-name "$OP_NAME")
+[ -n "$GRID" ] && INFO+=(--grid "$GRID")
+[ -n "$QTH" ] && INFO+=(--qth "$QTH")
 
 # ------------------------------------------------------------ band
 row=$(conf_lines "$CONF/bands.conf" | awk -v b="$BAND" -v m="$MODE" '$1==b&&$2==m{print; exit}')
@@ -152,4 +159,4 @@ exec .venv/bin/openskimmer \
   --band "soapy@driver=airspyhf,serial=$SERIAL:$CENTER/$RATE" \
   --band-offset "$CENTER=$OFFSET" \
   --my-call "$MY_CALL" --scp MASTER.SCP --patterns patt3ch.lst \
-  --max-channels "$MAX_CHANNELS" "${EXTRA[@]}"
+  --max-channels "$MAX_CHANNELS" "${INFO[@]}" "${EXTRA[@]}"

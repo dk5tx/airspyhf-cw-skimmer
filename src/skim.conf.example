@@ -1,3 +1,6 @@
 # skim.conf - sourced by skim (shell syntax)
 MY_CALL=N0CALL        # your callsign: shown on every spot (required)
 MAX_CHANNELS=250      # decoder channel limit per band
+OP_NAME=              # your first name: shown in the telnet greeting "operated by NAME, CALL"
+GRID=                 # locator of the site, e.g. JO41JW (change per site, or export SKIM_GRID)
+QTH=                  # place name of the site, e.g. Detmold (or export SKIM_QTH)
