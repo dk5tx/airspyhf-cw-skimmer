@@ -10,11 +10,12 @@ OSDIR=$BIN/openskimmer
 
 usage() {
   cat <<'USAGE'
-usage: skim BAND [RECEIVER] [normal|contest] [openskimmer options]
+usage: skim BAND [RECEIVER] [normal|contest] [cq] [openskimmer options]
 
   skim 40m rx1                 40 m, "normal" window (CW segment only), receiver rx1
   skim 2m rx2                  2 m with receiver rx2
   skim 20m rx1 contest         "contest" window (CW plus a bit more, no digimode segments)
+  skim 40m rx1 contest cq      only CQ spots (no DE spots of callers/answering stations)
   skim 40m                     no name: use the only HF+ that is plugged in
   skim 40m rx1 --workers process
                                everything from the first "-" option on goes to openskimmer
@@ -24,12 +25,22 @@ usage: skim BAND [RECEIVER] [normal|contest] [openskimmer options]
   skim update                  update OpenSkimmer, MASTER.SCP and patt3ch.lst
   skim-cal RECEIVER            measure the receiver's clock error (WWV/RWM)
 
-Short form: skim-40m rx1, skim-2m rx2 contest, ...
+Short form: skim-40m rx1, skim-2m rx2 contest cq, ...
 Settings: skim.d/skim.conf (callsign, name, locator), skim.d/bands.conf, skim.d/devices.conf
 USAGE
 }
 
 die() { echo "skim: $*" >&2; exit 1; }
+# pip without the build warnings (setuptools deprecation notices from OpenSkimmer's
+# pyproject.toml); the full output is shown only if pip fails.
+quiet_pip() {
+  local log rc
+  log=$(mktemp "${TMPDIR:-/tmp}/skim-pip.XXXXXX")
+  "$OSDIR/.venv/bin/pip" "$@" >"$log" 2>&1; rc=$?
+  [ $rc = 0 ] || cat "$log" >&2
+  rm -f "$log"
+  return $rc
+}
 conf_lines() { grep -Ev '^[[:space:]]*(#|$)' "$1" 2>/dev/null; }
 
 plugged_serials() {
@@ -57,7 +68,7 @@ do_list() {
 do_add() {
   local name=${1:-} serial=${2:-} s cand=()
   [ -n "$name" ] || die "usage: skim add NAME [SERIAL]"
-  case $name in *[!A-Za-z0-9_-]*|list|add|update|normal|contest|help) die "invalid or reserved name '$name'";; esac
+  case $name in *[!A-Za-z0-9_-]*|list|add|update|normal|contest|cq|help) die "invalid or reserved name '$name'";; esac
   case $name in [0-9]*m) die "invalid or reserved name '$name' (looks like a band)";; esac
   [ -z "$(dev_field "$name" 2)" ] || die "$name already exists in $CONF/devices.conf"
   if [ -z "$serial" ]; then
@@ -72,10 +83,16 @@ do_add() {
 
 do_update() {
   [ -d "$OSDIR/.git" ] || die "$OSDIR is not a git checkout"
-  git -C "$OSDIR" checkout -q -- openskimmer/sdr/soapy.py   # drop our patch, re-applied below
+  git -C "$OSDIR" checkout -q -- openskimmer/sdr/soapy.py openskimmer/main.py   # drop our patches, re-applied below
   git -C "$OSDIR" pull --ff-only || echo "git pull failed, continuing with the current version"
   python3 -I "$CONF/patch_soapy.py" "$OSDIR/openskimmer/sdr/soapy.py"
-  "$OSDIR/.venv/bin/pip" install --no-cache-dir -q -e "$OSDIR"
+  if grep -q -- '--cq-only' "$OSDIR/openskimmer/main.py"; then
+    echo "cq-only: already in OpenSkimmer upstream, patch not needed"
+  elif [ -r "$CONF/cq-only.patch" ]; then
+    git -C "$OSDIR" apply "$CONF/cq-only.patch" \
+      || echo "cq-only: patch does not apply to this OpenSkimmer version - 'skim ... cq' will fail"
+  fi
+  quiet_pip install --no-cache-dir -q -e "$OSDIR" || echo "pip install failed (see above)"
   curl -fsSL -o "$OSDIR/MASTER.SCP.new" https://www.supercheckpartial.com/MASTER.SCP \
     && mv "$OSDIR/MASTER.SCP.new" "$OSDIR/MASTER.SCP" || echo "MASTER.SCP: download failed"
   curl -fsSL -o "$OSDIR/patt3ch.lst.new" https://data.reversebeacon.net/downloads/patt3ch/patt3ch.lst \
@@ -85,7 +102,7 @@ do_update() {
 }
 
 # ------------------------------------------------------------ arguments
-BAND=""; MODE=normal; DEV=""; EXTRA=()
+BAND=""; MODE=normal; DEV=""; EXTRA=(); CQONLY=()
 n0=${0##*/}
 case $n0 in skim-*) BAND=${n0#skim-} ;; esac
 while [ $# -gt 0 ]; do
@@ -96,6 +113,7 @@ while [ $# -gt 0 ]; do
     update)      do_update ;;
     -h|--help|help) usage; exit 0 ;;
     normal|contest) MODE=$a ;;
+    cq|cq-only)     CQONLY=(--cq-only) ;;
     160m|80m|60m|40m|30m|20m|17m|15m|12m|10m|6m|2m) BAND=$a ;;
     -*) EXTRA=("$a" "$@"); break ;;
     *)  if [ -n "$(dev_field "$a" 2)" ]; then DEV=$a
@@ -104,6 +122,9 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$BAND" ] || die "no band given. Example: skim 40m   (help: skim --help)"
 [ -x "$OSDIR/.venv/bin/openskimmer" ] || die "OpenSkimmer not found in $OSDIR - run install.sh"
+if [ ${#CQONLY[@]} -gt 0 ] && ! grep -q -- '--cq-only' "$OSDIR/openskimmer/main.py"; then
+  die "'cq' needs the cq-only patch in OpenSkimmer - run: skim update"
+fi
 
 MY_CALL=""; MAX_CHANNELS=250; OP_NAME=""; GRID=""; QTH=""
 [ -r "$CONF/skim.conf" ] && . "$CONF/skim.conf"
@@ -152,11 +173,11 @@ OFFSET=$(awk -v p="$PPM" -v c="$CENTER" 'BEGIN{v=-p*c/1e6; printf "%d", (v<0 ? v
 if [ "$RANGE" != "-" ] && [ -z "${SKIM_RANGE_KHZ+x}" ];   then export SKIM_RANGE_KHZ=$RANGE; fi
 if [ "$EXCL"  != "-" ] && [ -z "${SKIM_EXCLUDE_KHZ+x}" ]; then export SKIM_EXCLUDE_KHZ=$EXCL; fi
 
-echo "skim: $BAND $MODE | receiver $DEV ($SERIAL) | ppm $PPM -> offset ${OFFSET} Hz | ${SKIM_RANGE_KHZ:-all} kHz excl ${SKIM_EXCLUDE_KHZ:--} | $MY_CALL" >&2
+echo "skim: $BAND $MODE${CQONLY:+ cq-only} | receiver $DEV ($SERIAL) | ppm $PPM -> offset ${OFFSET} Hz | ${SKIM_RANGE_KHZ:-all} kHz excl ${SKIM_EXCLUDE_KHZ:--} | $MY_CALL" >&2
 
 cd "$OSDIR" || exit 1
 exec .venv/bin/openskimmer \
   --band "soapy@driver=airspyhf,serial=$SERIAL:$CENTER/$RATE" \
   --band-offset "$CENTER=$OFFSET" \
   --my-call "$MY_CALL" --scp MASTER.SCP --patterns patt3ch.lst \
-  --max-channels "$MAX_CHANNELS" "${INFO[@]}" "${EXTRA[@]}"
+  --max-channels "$MAX_CHANNELS" "${INFO[@]}" "${CQONLY[@]}" "${EXTRA[@]}"

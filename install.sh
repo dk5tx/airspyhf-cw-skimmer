@@ -36,6 +36,16 @@ done
 
 say() { printf '\n== %s\n' "$*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
+# pip without the build warnings (setuptools deprecation notices from OpenSkimmer's
+# pyproject.toml); the full output is shown only if pip fails.
+quiet_pip() {
+  local log rc
+  log=$(mktemp "${TMPDIR:-/tmp}/skim-pip.XXXXXX")
+  "$OSDIR/.venv/bin/pip" "$@" >"$log" 2>&1; rc=$?
+  [ $rc = 0 ] || cat "$log" >&2
+  rm -f "$log"
+  return $rc
+}
 
 [ "$(id -u)" -ne 0 ] || [ -n "${SKIM_ALLOW_ROOT:-}" ] || die "run as a normal user, not with sudo (sudo is called where needed)"
 
@@ -96,6 +106,7 @@ write_files() {
   ln -sf "airspyhf-cw-skimmer/skim-cal" "$BIN/skim-cal"
   install -m 644 "$SRC/cal.py" "$CONF/cal.py"
   install -m 644 "$SRC/patch_soapy.py" "$CONF/patch_soapy.py"
+  install -m 644 "$SRC/cq-only.patch" "$CONF/cq-only.patch"
   put_conf bands.conf "$SRC/bands.conf"
   if [ ! -e "$CONF/skim.conf" ]; then
     sed "s/^MY_CALL=N0CALL/MY_CALL=${SKIM_CALL:-N0CALL}/" "$SRC/skim.conf.example" >"$CONF/skim.conf"
@@ -156,15 +167,20 @@ install_udev() {
 install_openskimmer() {
   say "OpenSkimmer in $OSDIR"
   if [ -d "$OSDIR/.git" ]; then
-    git -C "$OSDIR" checkout -q -- openskimmer/sdr/soapy.py 2>/dev/null || true
+    git -C "$OSDIR" checkout -q -- openskimmer/sdr/soapy.py openskimmer/main.py 2>/dev/null || true
     git -C "$OSDIR" pull --ff-only || echo "  git pull failed, continuing with the existing checkout"
   else
     git clone https://github.com/khkremer/OpenSkimmer.git "$OSDIR"
   fi
   [ -x "$OSDIR/.venv/bin/python" ] || python3 -m venv --system-site-packages "$OSDIR/.venv"
-  "$OSDIR/.venv/bin/pip" install --no-cache-dir -q --upgrade pip
-  "$OSDIR/.venv/bin/pip" install --no-cache-dir -q -e "$OSDIR"
+  quiet_pip install --no-cache-dir -q --upgrade pip || die "pip upgrade failed"
+  quiet_pip install --no-cache-dir -q -e "$OSDIR" || die "installing OpenSkimmer failed"
   python3 -I "$CONF/patch_soapy.py" "$OSDIR/openskimmer/sdr/soapy.py"
+  if ! grep -q -- '--cq-only' "$OSDIR/openskimmer/main.py"; then
+    git -C "$OSDIR" apply "$CONF/cq-only.patch" \
+      && echo "  cq-only patch applied" \
+      || echo "  cq-only patch does not apply to this OpenSkimmer version ('skim ... cq' will not work)"
+  fi
   "$OSDIR/.venv/bin/python" -c 'import SoapySDR; print("  SoapySDR python bindings ok, API", SoapySDR.getAPIVersion())' \
     || die "SoapySDR python bindings are not visible in the venv (is python3-soapysdr installed?)"
   say "Callsign databases"

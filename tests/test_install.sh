@@ -14,6 +14,7 @@ SKIM_CALL=TE5T SKIM_PREFIX=$T/a bash "$ROOT/install.sh" --files-only >/dev/null 
 chk "scripts in the app folder"              "[ -x $A/skim ] && [ -x $A/skim-cal ] && [ -d $A/skim.d ]"
 chk "only two links in bin"                  "[ -L $T/a/skim ] && [ -L $T/a/skim-cal ] && [ \$(ls $T/a | wc -l) = 3 ]"
 chk "link resolves to the script"            "[ \"\$(readlink -f $T/a/skim)\" = \"\$(readlink -f $A/skim)\" ]"
+chk "cq-only.patch installed"                "[ -f $A/skim.d/cq-only.patch ]"
 chk "callsign written to skim.conf"          "grep -q '^MY_CALL=TE5T' $A/skim.d/skim.conf"
 chk "attached receivers registered"          "grep -q 'rx1.0123456789abcdef' $A/skim.d/devices.conf && grep -q 'rx2.fedcba9876543210' $A/skim.d/devices.conf"
 sed -i 's/^rx1.*/rx1\t0123456789abcdef\t2.5/' "$A/skim.d/devices.conf"

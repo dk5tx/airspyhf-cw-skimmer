@@ -5,7 +5,8 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$HERE/../src
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 A=$T/bin/airspyhf-cw-skimmer
-mkdir -p "$A/skim.d" "$A/openskimmer/.venv/bin" "$T/stub"
+mkdir -p "$A/skim.d" "$A/openskimmer/.venv/bin" "$A/openskimmer/openskimmer" "$T/stub"
+echo 'p.add_argument("--cq-only", action="store_true")' >"$A/openskimmer/openskimmer/main.py"   # patched
 cp "$SRC/skim" "$A/skim"; cp "$SRC/bands.conf" "$A/skim.d/"
 printf 'rx1\taaaaaaaaaaaaaaaa\t3.34\nrx2\tbbbbbbbbbbbbbbbb\t-\n' >"$A/skim.d/devices.conf"
 printf 'MY_CALL=TE5T\n' >"$A/skim.d/skim.conf"
@@ -29,9 +30,15 @@ expect "named receiver, normal"        0 "band-offset 7030000=-23" 40m rx1
 expect "no name, single receiver"      0 "serial=aaaaaaaaaaaaaaaa:7030000/192000" 40m
 expect "contest window"                0 "RANGE=7000-7100 EXCL=7047-7051.5,7074-7082" 40m rx1 contest
 expect "contest falls back to normal"  0 "RANGE=144000-144150" 2m contest
-expect "384 kS/s on 160 m contest"     0 "1940000/384000" 160m rx1 contest
+expect "160 m contest window"          0 "RANGE=1810-1910 EXCL=1840-1843" 160m rx1 contest
 expect "extra options pass through"    0 "--workers process" 40m rx1 --workers process
 expect "callsign from skim.conf"       0 "my-call TE5T" 40m rx1
+expect "cq passes --cq-only"           0 "max-channels 250 --cq-only --workers process" 40m rx1 contest cq --workers process
+expect "cq shown in status line"       0 "40m contest cq-only" 40m rx1 contest cq
+echo 'unpatched' >"$A/openskimmer/openskimmer/main.py"
+expect "cq without patch stops"        1 "needs the cq-only patch" 40m rx1 cq
+expect "no cq, no patch needed"        0 "max-channels 250$" 40m rx1
+echo 'p.add_argument("--cq-only", action="store_true")' >"$A/openskimmer/openskimmer/main.py"
 expect "receiver not attached"         1 "not attached" 40m rx2
 expect "no name/grid/qth: not passed"  0 "--patterns patt3ch.lst --max-channels 250$" 40m rx1
 out=$(SKIM_OP_NAME=Ulf SKIM_GRID=JO41JW SKIM_QTH=Detmold "$T/bin/skim" 40m rx1 2>&1)
@@ -51,6 +58,7 @@ expect "unregistered receiver"         0 "unregistered" 40m
 expect "add registers it"              0 "added rx3" add rx3
 grep -q 'rx3.cccccccccccccccc' "$A/skim.d/devices.conf" && echo "ok    devices.conf updated" || { echo "FAIL  devices.conf not updated"; fails=$((fails+1)); }
 expect "add refuses reserved name"     1 "reserved" add 40m dddddddddddddddd
+expect "add refuses cq as a name"      1 "reserved" add cq dddddddddddddddd
 plug ""
 expect "nothing attached"              1 "no Airspy HF+" 40m
 printf 'MY_CALL=N0CALL\n' >"$A/skim.d/skim.conf"; plug aaaaaaaaaaaaaaaa

@@ -13,11 +13,14 @@ nothing of it is redistributed here.
   for the HF+ (built in a temporary directory), OpenSkimmer in a virtualenv, callsign databases.
   Everything lives in one folder, `~/bin/airspyhf-cw-skimmer`; only the links `skim` and `skim-cal`
   are placed in `~/bin`. Nothing else is left in your home directory.
-- **`skim BAND [RECEIVER] [normal|contest]`**: starts OpenSkimmer with the right center
+- **`skim BAND [RECEIVER] [normal|contest] [cq]`**: starts OpenSkimmer with the right center
   frequency, sample rate, evaluation range and clock correction for that band and receiver.
 - **Two band presets**: *normal* decodes only the CW segment, *contest* adds a bit more
   (e.g. the SSB part of 160/80 m in a CW contest) but leaves out the usual digimode windows.
   On 2 m both stop at 144.150 MHz. All windows are in a plain text file you can edit.
+- **CQ spots only** (`cq`): leaves out the DE spots of stations that answer a CQ or call
+  someone else. This needs a small patch to OpenSkimmer (option `--cq-only`), which the
+  installer and `skim update` apply.
 - **Several receivers, each with its own clock correction.** The HF+ has no clock
   correction in the SoapySDR plugin, so `skim` applies `-ppm * center` as a frequency offset.
 - **`skim-cal RECEIVER`**: measures a receiver's clock error automatically from WWV (10 MHz)
@@ -129,6 +132,9 @@ Your settings (`skim.d/skim.conf`, `devices.conf`, `bands.conf`) and the clock c
 never overwritten. New defaults appear as `*.new` next to them. You can delete the clone at any
 time and clone it again later; the installation keeps working without it.
 `skim update` is different: it updates OpenSkimmer, MASTER.SCP and patt3ch.lst, not this repository.
+It also re-applies the two local changes to OpenSkimmer (`patch_soapy.py` and `cq-only.patch`
+from `skim.d/`). If a new OpenSkimmer version no longer accepts `cq-only.patch`, `skim update`
+says so, and `skim ... cq` stops with a message until the patch is adapted.
 
 ## Use
 
@@ -138,9 +144,15 @@ skim add rx1                 # register the attached receiver under a name
 skim-cal rx1                 # measure its clock error once (about a minute)
 skim 40m rx1                 # CW segment of 40 m
 skim 20m rx1 contest         # contest window
+skim 20m rx1 contest cq      # only CQ spots, no DE spots
 skim 40m rx1 --workers process   # options after the first "-" go to openskimmer
 skim update                  # update OpenSkimmer, MASTER.SCP and patt3ch.lst
 ```
+
+Every spot is marked `CQ` (the station is calling CQ) or `DE` (it identified itself while
+answering someone or calling another station). With `cq` only the `CQ` spots reach telnet, the
+console and the waterfall. The RBN Aggregator holds back `DE` spots anyway, so nothing is lost for
+an RBN feed.
 
 Spots are served as a telnet DX cluster on port 7300 (`telnet localhost 7300`); the
 waterfall is at `http://localhost:7380`. Two receivers can run side by side if the second gets
@@ -206,8 +218,9 @@ an RWM that was not sending its steady carrier (see above); repeat with `--wait`
 ## Notes on the windows
 
 - The HF+ is flat to about +-62 kHz around the center at 192 kS/s and about -136 ... +140 kHz
-  at 384 kS/s (measured with one unit). The presets use 384 kS/s on 160 m, 80 m and, in the
-  contest set, 15 m and 10 m; this costs roughly 10 % more CPU.
+  at 384 kS/s (measured with one unit). All presets use 192 kS/s: with 384 kS/s the
+  waterfall page did not work well and FT8 signals showed up in the CW part. 384 kS/s
+  still works if you set it in `bands.conf` for a wider window.
 - If a window contains many strong SSB or FT8 signals, OpenSkimmer runs out of decoder
   channels (`signal tracker is FULL`). That is why the ranges are limited to CW segments.
 - **The band edges are written from memory** (IARU Region 1 band plan, WSJT-X defaults).
